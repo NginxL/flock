@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -80,7 +81,7 @@ func (d *daemon) syncWorktrees(cfg *config.Config) {
 
 	for _, p := range d.worktrees.Paths() {
 		if !current[p] {
-			go d.worktrees.Forget(p)
+			go d.worktrees.ForgetRemoved(p)
 		}
 	}
 	for _, e := range cfg.Worktrees {
@@ -119,6 +120,11 @@ func (d *daemon) forgetGone(cfg *config.Config, e config.WorktreeEntry) {
 		if err := job.DropDatabase(context.Background(), io.Discard); err != nil {
 			d.setWarnings(append(d.currentWarnings(), fmt.Sprintf("worktree %s: %v", e.Path, err)))
 			return
+		}
+	}
+	if e.Slug != "" && e.Site != "" {
+		if err := os.Remove(d.worktrees.LogPath(e.Slug + "." + e.Site)); err != nil && !os.IsNotExist(err) {
+			d.setWarnings(append(d.currentWarnings(), fmt.Sprintf("worktree %s: remove setup log: %v", e.Path, err)))
 		}
 	}
 	_ = d.Mutate(func(c *config.Config) error {

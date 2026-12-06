@@ -138,15 +138,35 @@ func (m *Manager) Get(path string) *Status {
 }
 
 // Forget cancels the worktree's setup, waits for it to stop and drops its status.
+// Its setup log is retained for explicit removal and daemon shutdown.
 func (m *Manager) Forget(path string) {
+	_ = m.forget(path, false)
+}
+
+// ForgetRemoved is Forget for a worktree that disappeared outside Flock. Once
+// setup has stopped, it removes the log so short-lived worktrees don't accumulate
+// files in the log directory.
+func (m *Manager) ForgetRemoved(path string) error {
+	return m.forget(path, true)
+}
+
+func (m *Manager) forget(path string, removeLog bool) error {
+	path = filepath.Clean(path)
 	m.mu.Lock()
-	j, ok := m.jobs[filepath.Clean(path)]
-	delete(m.jobs, filepath.Clean(path))
+	j, ok := m.jobs[path]
+	delete(m.jobs, path)
 	m.mu.Unlock()
-	if ok {
-		j.cancel()
-		<-j.done
+	if !ok {
+		return nil
 	}
+	j.cancel()
+	<-j.done
+	if removeLog && j.Status.Log != "" {
+		if err := os.Remove(filepath.Join(m.root, "log", j.Status.Log+".log")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Paths are the worktrees with a setup status.
